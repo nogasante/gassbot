@@ -28,7 +28,19 @@ async function main() {
       // Auto-run schema migrations if in development or explicitly requested
       if (process.env.AUTO_MIGRATE === 'true' || config.env === 'development') {
         await runMigrations();
+
+        // A brand-new, empty database (for example after moving to a new
+        // provider) gets the courses, settings and slides loaded automatically.
+        const { rows } = await pool.query('SELECT COUNT(*)::int AS n FROM courses;');
+        if (rows[0].n === 0 && process.env.AUTO_SEED !== 'false') {
+          console.log('Database is empty: loading courses, settings and slides...');
+          const { seed } = require('./database/seed');
+          await seed();
+        }
       }
+
+      // Load brand settings once so /health can answer without the database.
+      await require('./services/settingsService').refreshBrandCache();
     } catch (dbErr) {
       console.error('❌ Database connection error:', dbErr.message);
     }

@@ -26,21 +26,23 @@ function createServer(bot = null) {
   }
 
   // Health Check Endpoint
+  // Kept free of database calls on purpose: Render and the keep-alive pings
+  // call it every few seconds, and a database query here would stop a
+  // scale-to-zero database (Neon) from ever sleeping. Use /health/db or
+  // /health?db=1 for a real database check.
   app.get('/health', async (req, res) => {
-    let dbStatus = 'disconnected';
-    try {
-      if (config.databaseUrl) {
+    let dbStatus = config.databaseUrl ? 'not_checked' : 'not_configured';
+    if (config.databaseUrl && (req.query.db === '1' || req.query.db === 'true')) {
+      try {
         await query('SELECT 1;');
         dbStatus = 'connected';
-      } else {
-        dbStatus = 'not_configured';
+      } catch (err) {
+        dbStatus = `error: ${err.message}`;
       }
-    } catch (err) {
-      dbStatus = `error: ${err.message}`;
     }
 
-    const { getBrandConfig } = require('../services/settingsService');
-    const brand = await getBrandConfig();
+    const { getCachedBrandConfig } = require('../services/settingsService');
+    const brand = getCachedBrandConfig();
 
     return res.json({
       status: 'ok',
@@ -52,6 +54,18 @@ function createServer(bot = null) {
       uptime: process.uptime(),
       timestamp: new Date().toISOString()
     });
+  });
+
+  app.get('/health/db', async (req, res) => {
+    if (!config.databaseUrl) {
+      return res.status(503).json({ status: 'error', database: 'not_configured' });
+    }
+    try {
+      await query('SELECT 1;');
+      return res.json({ status: 'ok', database: 'connected' });
+    } catch (err) {
+      return res.status(503).json({ status: 'error', database: `error: ${err.message}` });
+    }
   });
 
   // Mount API

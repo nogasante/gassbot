@@ -42,6 +42,7 @@ async function setSetting(key, value, description = null) {
      RETURNING key, value, description, updated_at;`,
     [key, String(value), description]
   );
+  await refreshBrandCache();
   return res.rows[0];
 }
 
@@ -50,6 +51,7 @@ async function deleteSetting(key) {
     `DELETE FROM app_settings WHERE key = $1 RETURNING key;`,
     [key]
   );
+  await refreshBrandCache();
   return res.rows[0] || null;
 }
 
@@ -60,7 +62,7 @@ async function getBrandConfig() {
     map[s.key] = s.value;
   });
 
-  return {
+  const brand = {
     name: map.brand_name || config.brand.name,
     fullName: map.brand_full_name || config.brand.fullName,
     slogan: map.brand_slogan || config.brand.slogan,
@@ -72,6 +74,34 @@ async function getBrandConfig() {
       supportContact: map.support_contact || config.brand.links.supportContact
     }
   };
+  cachedBrand = brand;
+  return brand;
+}
+
+// In-memory copy of the brand settings, so the /health check never has to
+// touch the database (Render calls /health every few seconds, which would
+// otherwise keep a scale-to-zero database such as Neon awake all the time).
+let cachedBrand = null;
+
+function defaultBrand() {
+  return {
+    name: config.brand.name,
+    fullName: config.brand.fullName,
+    slogan: config.brand.slogan,
+    links: { ...config.brand.links }
+  };
+}
+
+function getCachedBrandConfig() {
+  return cachedBrand || defaultBrand();
+}
+
+async function refreshBrandCache() {
+  try {
+    await getBrandConfig();
+  } catch (err) {
+    // Keep the previous copy if the database can't be reached.
+  }
 }
 
 module.exports = {
@@ -79,5 +109,7 @@ module.exports = {
   getAllSettings,
   setSetting,
   deleteSetting,
-  getBrandConfig
+  getBrandConfig,
+  getCachedBrandConfig,
+  refreshBrandCache
 };

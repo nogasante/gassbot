@@ -60,7 +60,7 @@ const {
   getAllSettings,
   getSetting,
   setSetting,
-  getBrandConfig
+  getBrandConfig, getCachedBrandConfig
 } = require('../../services/settingsService');
 const { validateTelegramWebAppData } = require('../middleware/telegramAuth');
 const {
@@ -76,19 +76,19 @@ const { query } = require('../../config/database');
 // Health Check Endpoint
 // =======================================================
 router.get('/health', async (req, res) => {
-  let dbStatus = 'disconnected';
-  try {
-    if (config.databaseUrl) {
+  // No database call unless asked for (?db=1), so frequent pings let a
+  // scale-to-zero database sleep.
+  let dbStatus = config.databaseUrl ? 'not_checked' : 'not_configured';
+  if (config.databaseUrl && (req.query.db === '1' || req.query.db === 'true')) {
+    try {
       await query('SELECT 1;');
       dbStatus = 'connected';
-    } else {
-      dbStatus = 'not_configured';
+    } catch (err) {
+      dbStatus = `error: ${err.message}`;
     }
-  } catch (err) {
-    dbStatus = `error: ${err.message}`;
   }
 
-  const brand = await getBrandConfig();
+  const brand = getCachedBrandConfig();
 
   return res.json({
     status: 'ok',
